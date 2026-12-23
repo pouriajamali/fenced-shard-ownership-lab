@@ -10,6 +10,11 @@ import check_package as package_check
 UNIT='ownership06-synthetic-profile-00000001';TOKEN='a'*64;WORK=None;ACTUAL=None
 class Controls(unittest.TestCase):
  def setUp(self):self.root=WORK/self._testMethodName;self.root.mkdir()
+ def preflight_fixtures(self):
+  # These guards must reject before any service starts or reads fixture contents.
+  fixtures=self.root/'fixtures'
+  fixtures.mkdir()
+  return fixtures
  def data(self,stop=True):
   out=self.root/'cases'/'host';out.mkdir(parents=True);terminal=self.root/'terminal.json';terminal.write_text(json.dumps(dict(unit=UNIT,token=TOKEN,terminal=False,populated=None)));group=Path('/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice')/(UNIT+'.service');record=dict(unit=UNIT,token=TOKEN,group=str(group),invocationId='own-invocation');(out/'unit.json').write_text(json.dumps(record));argv=['wsl_host_entry.py','--unit',UNIT,'--token',TOKEN,'--terminal',str(terminal),'--fixtures',str(self.root),'--out',str(out)]
   if stop:argv+=['--stop']
@@ -28,7 +33,7 @@ class Controls(unittest.TestCase):
     child.assert_not_called()
  def test_integration_nested_terminal_rejected_before_child(self):
   import integration
-  fixtures=Path(__file__).resolve().parents[2]/'state/etcd-amendment-01/serving-bundle-01';out=self.root/'cases'
+  fixtures=self.preflight_fixtures();out=self.root/'cases'
   argv=['integration.py','--fixtures',str(fixtures),'--cli',str(self.root/'never-run.exe'),'--out',str(out),'--service-unit',UNIT]
   with patch.object(sys,'argv',argv),patch.dict(os.environ,{'OWNERSHIP_SERVICE_UNIT':UNIT,'OWNERSHIP_PROFILE_TOKEN':TOKEN,'OWNERSHIP_NATIVE_TERMINAL':str(out/'nested-terminal.json')}),patch.object(limits,'windows',return_value={'syntheticBudgetSeam':True}),patch.object(integration.subprocess,'Popen',side_effect=AssertionError('CHILD_MUST_NOT_START')) as child:
    with self.assertRaisesRegex(ValueError,'Own native terminal containment'):integration.main()
@@ -121,7 +126,7 @@ class Controls(unittest.TestCase):
   proof=limits.windows();self.assertLessEqual(proof['memoryMax'],1073741824);self.assertLessEqual(proof['effectiveCpuCores'],1);self.assertLessEqual(proof['activeProcessMax'],16);self.assertTrue(proof['memberBeforeServiceOrClientChildren']);(self.root/'actual-job.json').write_text(json.dumps(proof,indent=2)+'\n')
  def test_controller_unit_mismatch_before_work_or_child(self):
   import integration
-  fixtures=Path(__file__).resolve().parents[2]/'state/etcd-amendment-01/serving-bundle-01'
+  fixtures=self.preflight_fixtures()
   argv=['integration.py','--fixtures',str(fixtures),'--cli',str(self.root/'never-run.exe'),'--out',str(self.root/'never-created'),'--service-unit',UNIT]
   with patch.object(sys,'argv',argv),patch.dict(os.environ,{'OWNERSHIP_SERVICE_UNIT':'ownership06-different-controller0001'}),patch.object(limits,'windows',return_value={'syntheticBudgetSeam':True}),patch.object(integration.subprocess,'Popen',side_effect=AssertionError('CHILD_MUST_NOT_START')) as child:
    with self.assertRaisesRegex(ValueError,'Own controller service unit mismatch'):integration.main()
