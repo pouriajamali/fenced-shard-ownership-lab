@@ -1,5 +1,7 @@
 # Fenced Shard Ownership Lab
 
+Maintained by [Pouria Jamali](https://github.com/pouriajamali) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
 A small C#/.NET lab that makes a stale-writer failure reproducible: pause one worker, transfer ownership, then resume the old request. The PostgreSQL sink rejects its old fencing generation. A separate durable business identity prevents duplicate effects when the new owner retries an uncertain operation.
 
 Synthetic, local and single-machine only. No exchange, market data, orders, account credentials, strategy, production HA or speed claim.
@@ -175,3 +177,5 @@ Archive availability and hosted cap acceptance require actual release/CI readbac
 ## Exact package proof scope
 
 Original producer observation times, native CRL windows and advisory snapshots are retained. Managed proof uses standard online Windows SDK verification and exact reported repository signer; it does not claim every historical certificate is currently valid. Four independently successful package blocks retain their earlier global exit1/HOLD. Retained nuspec/CMS data is separate from the full-license requirement checked for every actual shipped component. See the dated preparation records in the delivery notes.
+
+GitHub Actions is disabled. Workflow links describe earlier runs or configuration. Use the local checks above for this revision.
