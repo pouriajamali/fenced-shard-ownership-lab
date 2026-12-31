@@ -6,6 +6,21 @@
 4. Inspect receipt.json and named case results. An exit code or PASS from a different client OS is not evidence that this client was executed. Verify host/stopped.json says the owned processes stopped. Scratch data is retained at its recorded Linux path; no automatic recursive deletion is performed.
 5. If failure.json/host-error.json appears, preserve it and sanitized logs. The private connection file contains a generated ephemeral password and must not be published. The package and CI proof uploads exclude runtime work directories.
 
+## Majority recovery race
+
+Use the CLI from a freshly built preview.9 source tree. Prepare the locked PostgreSQL 18.6 archives and independently admitted etcd 3.7.3 bundle as described above. In an existing bounded native Linux runtime unit, set `FIXTURES` to the absolute prepared service directory and `OUT` to a fresh absolute output path. From the source root run:
+
+```sh
+python3 -B tools/integration.py --runtime-profile native-linux-16 \
+  --fixtures "$FIXTURES" --out "$OUT" --dotnet "$(command -v dotnet)" \
+  --cli "$PWD/src/Ownership.Cli/bin/Release/net11.0/ownership.dll" \
+  --quorum-recovery-race
+```
+
+The controller removes the majority, verifies that acquisition fails, and parks the old request before the shard lock. It restores the members, verifies same-lineage acquisition with a higher fence, and commits activation. It then parks the new request before the same lock. Only after both transactions are ready does one atomic marker release them together. PostgreSQL determines their lock order.
+
+Read `quorumRecoveryRace` in `receipt.json`. The delayed request returns `STALE_FENCE` without a receipt, the new request returns `APPLIED`, and a same-identity, same-delta retry returns `REPLAYED`. Direct SQL checks find only the new operation from the race and verify earlier receipts byte for byte. The complete run expects 17 cases, 23 SQL snapshots, six synthetic effects and a total of 232. Without the flag the original 16-case run expects five effects and a total of 165. A successful run exits 0 after owned-service teardown. A failed check exits nonzero and does not write a PASS receipt.
+
 ## UNKNOWN and recovery
 
 An effect can commit before the client receives a result. Retry/query the SAME business operation identity with the SAME delta. A different delta is a conflict; a different identity is a new operation, not recovery. Current-generation replay returns the original receipt. Old-generation requests are rejected after committed cutover even if their business ID once existed.

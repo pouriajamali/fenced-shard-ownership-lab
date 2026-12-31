@@ -37,7 +37,7 @@
     {
       "path": "Directory.Build.props",
       "mode": "100644",
-      "gitBlob": "d9116b71210f0480bf94ff2e0058eac84bab5858"
+      "gitBlob": "5ddafc99f9fcfc55a65f929c9922b8772c26c3bc"
     },
     {
       "path": "LICENSE",
@@ -57,12 +57,17 @@
     {
       "path": "PROVENANCE.md",
       "mode": "100644",
-      "gitBlob": "dc4c9fa1b46d764b1bd4b72b44902673e7babc1a"
+      "gitBlob": "4596630e14e35b21623f98a2c5c69879c3ff2345"
     },
     {
       "path": "README.md",
       "mode": "100644",
-      "gitBlob": "2acffa2c877ce47ca7deb63f7f2ff5ccb8aaae11"
+      "gitBlob": "af46c2334b88b81a5b0baff0eddd39c7054b74bd"
+    },
+    {
+      "path": "SECURITY.md",
+      "mode": "100644",
+      "gitBlob": "3edbe5d668fe12a146b9278a8bd473bdfe9be82b"
     },
     {
       "path": "SIGNING-PUBLIC-KEY.pub",
@@ -155,9 +160,14 @@
       "gitBlob": "1541801947891de0c23075e040075fbf73ea0e40"
     },
     {
+      "path": "docs/RELEASE-v0.1.0-preview.9.md",
+      "mode": "100644",
+      "gitBlob": "813c3db2e272ea3b43eea2afe85c91cf5a5d00e5"
+    },
+    {
       "path": "docs/RUNBOOK.md",
       "mode": "100644",
-      "gitBlob": "9c364652f94c7ec4d97f0617260eebe5d4deca6c"
+      "gitBlob": "ed596ede2cd176e864ebb45225cfc20f6148fba1"
     },
     {
       "path": "docs/SDK11_LOCAL_INPUT_INTERFACE.md",
@@ -232,7 +242,7 @@
     {
       "path": "src/Ownership.Cli/Program.cs",
       "mode": "100644",
-      "gitBlob": "056a4f9adbc722ba80a1e5e764605d2a3d4a54b4"
+      "gitBlob": "072499c653917ce3b9c55d7eb34495f902adf301"
     },
     {
       "path": "src/Ownership.Cli/packages.lock.json",
@@ -457,7 +467,7 @@
     {
       "path": "tools/integration.py",
       "mode": "100644",
-      "gitBlob": "e3899d7205bab8b0b80676aa14db35b22101d117"
+      "gitBlob": "9060ad8106d19c1bbd64268b004977e2b50d2b4f"
     },
     {
       "path": "tools/linux_host.py",
@@ -532,7 +542,7 @@
     {
       "path": "tools/receipt_oracle.py",
       "mode": "100644",
-      "gitBlob": "d77c33c01e149cb7761d7622a5d8013821032dfa"
+      "gitBlob": "e93e06b04ba971391d0a2fb463b637dd9b823292"
     },
     {
       "path": "tools/run_actionlint.py",
@@ -852,7 +862,7 @@
     {
       "path": "tools/test_profile_limits.py",
       "mode": "100644",
-      "gitBlob": "22f93b0f164a1e1221af6f93b69eca5c42bc3cd9"
+      "gitBlob": "d1e34805645dae82e83f256b2af9908695b5b202"
     },
     {
       "path": "tools/test_receipt_oracle.py",

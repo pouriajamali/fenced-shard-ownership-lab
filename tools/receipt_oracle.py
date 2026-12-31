@@ -83,14 +83,14 @@ def validate_receipt(actual, expected):
     return dict(actual)
 
 
-def validate_history(observed, expected, owner, run_id, preserved_receipts=None):
+def validate_history(observed, expected, owner, run_id, preserved_receipts=None, *, effect_limit=5):
     """Validate fixed SQL rows; return original raw receipt texts, without mutation.
 
     expected is in *planned commit order*, not SQL row/operation-id sort order.
     Each independently planned prefix total is checked before inspecting SQL.
     preserved_receipts contains texts from earlier already-validated SQL reads.
     """
-    require(type(expected) is dict and len(expected) <= 5, "REFERENCE_EFFECT_COUNT")
+    require(type(expected) is dict and len(expected) <= effect_limit, "REFERENCE_EFFECT_COUNT")
     reference_total = 0
     for name, planned in expected.items():
         planned = _receipt(planned)

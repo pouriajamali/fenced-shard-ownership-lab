@@ -23,7 +23,10 @@ def require(condition,message='Validation failed'):
     if not condition:raise ValueError(message)
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--fixtures',type=Path,required=True);parser.add_argument('--out',type=Path,required=True);parser.add_argument('--cli',type=Path,required=True);parser.add_argument('--dotnet',type=Path);parser.add_argument('--service-unit');parser.add_argument('--runtime-profile',choices=[NATIVE_RUNTIME_PROFILE]);a=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--fixtures',type=Path,required=True);parser.add_argument('--out',type=Path,required=True);parser.add_argument('--cli',type=Path,required=True);parser.add_argument('--dotnet',type=Path);parser.add_argument('--service-unit');parser.add_argument('--runtime-profile',choices=[NATIVE_RUNTIME_PROFILE])
+    parser.add_argument('--quorum-recovery-race', action='store_true',
+                        help='Add the simultaneous stale/current write case after majority recovery')
+    a=parser.parse_args()
     require(not a.runtime_profile or (os.name!='nt' and sys.platform=='linux'),'NATIVE_RUNTIME_LINUX_ONLY')
     native_caps=None
     if os.name!='nt':native_caps=native_runtime(a.runtime_profile) if a.runtime_profile else kernel_limits()
@@ -65,7 +68,9 @@ def main():
             time.sleep(.025)
         raise TimeoutError('Bounded fixture wait: '+path.name)
     def env(extra=None):
-        values=os.environ.copy();values['OWNERSHIP_LAB_DB']=configuration['connection'];values['DOTNET_PROCESSOR_COUNT']='1';values.update(extra or {});return values
+        values=os.environ.copy()
+        values.pop('OWNERSHIP_LAB_SHARED_RELEASE', None)
+        values['OWNERSHIP_LAB_DB']=configuration['connection'];values['DOTNET_PROCESSOR_COUNT']='1';values.update(extra or {});return values
     def call(*args,allowed=(0,),extra=None):
         process=subprocess.run(cli+list(map(str,args)),env=env(extra),capture_output=True,text=True,timeout=25)
         try:reply=decode_json(process.stdout)
@@ -101,15 +106,26 @@ def main():
     def oracle(owner):
         observed=control('oracle');state=observed['state'];effects=observed['effects']
         planned={name:planned_receipts[name] for name in expected}
-        texts=validate_history(observed,planned,owner,configuration['run'],original_sql_texts)
+        texts=validate_history(observed,planned,owner,configuration['run'],original_sql_texts,
+                               effect_limit=6 if a.quorum_recovery_race else 5)
         original_sql_texts.update(texts)
         history.append({'independentSqlOracle':{'fence':state['fence'],'owner':state['owner'],'total':state['total'],'uniqueEffects':len(effects),'completeOriginalReceiptsVerified':True,'receipts':dict(texts)}})
-    def paused(action,owner,stage,name=None,delta=None):
-        folder=out/('pause-'+str(len(own_children)));folder.mkdir();args=[action,configuration['run'],*identity(owner)]
+    def paused(action,owner,stage,name=None,delta=None,*,shared_gate=None):
+        folder=(shared_gate or out)/('pause-'+str(len(own_children)))
+        folder.mkdir()
+        args=[action,configuration['run'],*identity(owner)]
         if name is not None:args += [name,delta]
         extra={'OWNERSHIP_LAB_PAUSE':('activation' if action=='activate' else 'effect')+':'+stage,'OWNERSHIP_LAB_HOOK_DIR':str(folder)}
+        if shared_gate is not None:
+            extra['OWNERSHIP_LAB_SHARED_RELEASE']='1'
         process=subprocess.Popen(cli+list(map(str,args)),env=env(extra),stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True);own_children.append(process)
         wait_file(folder/'ready',20);return process,folder
+    def gated_reply(process, expected_status):
+        stdout, _ = process.communicate(timeout=20)
+        reply = decode_json(stdout)
+        require(process.returncode == 0 and reply['status'] == expected_status,
+                ('Unexpected raced write outcome', expected_status, process.returncode, reply))
+        return reply
     def kill(process):
         if process.poll() is None:process.kill()
         return process.communicate(timeout=10)
@@ -175,9 +191,43 @@ def main():
         plan('unavailable',53,165,owner_d)
         apply(owner_d,'unavailable',53,'APPLIED');oracle(owner_d);mark('unavailable-sink-outcome-resolved-without-new-identity')
         control('stop-quorum');failed=call('acquire',endpoint,'no-quorum',3,allowed=(2,));require(failed['status']=='ERROR', 'Validation failed: integration.py:122')
-        oracle(owner_d);control('start-quorum');mark('real-two-of-three-quorum-loss-denies-new-acquisition')
+        oracle(owner_d)
+        if a.quorum_recovery_race:
+            gate = out/'quorum-recovery-gate'
+            gate.mkdir()
+            delayed, _ = paused('apply', owner_d, 'BeforeLock', 'quorum-delayed-old', 113,
+                                shared_gate=gate)
+        control('start-quorum');mark('real-two-of-three-quorum-loss-denies-new-acquisition')
         owner_e=acquire('worker-e');require(owner_e['clusterId']==owner_d['clusterId'], 'Validation failed: integration.py:124')
         require(call('activate',run,*identity(owner_e))['status']=='ACTIVATED', 'Validation failed: integration.py:125')
+        if a.quorum_recovery_race:
+            name, delta = 'quorum-current', 67
+            plan(name, delta, 232, owner_e)
+            current, _ = paused('apply', owner_e, 'BeforeLock', name, delta, shared_gate=gate)
+            require(int(owner_e['fence']) > int(owner_d['fence']), 'Recovery fence did not advance')
+            oracle(owner_e)
+            require(delayed.poll() is None and current.poll() is None and not (gate/'release').exists(),
+                    'Both owned workers must be waiting before the shared release')
+            atomic(gate/'release', {'stage': 'effect:BeforeLock'})
+            old_reply = gated_reply(delayed, 'STALE_FENCE')
+            new_reply = gated_reply(current, 'APPLIED')
+            require(old_reply.get('receipt') is None, 'Stale request returned a receipt')
+            validate_receipt(new_reply.get('receipt'), planned_receipts[name])
+            expected[name] = delta
+            require(apply(owner_e, name, delta, 'REPLAYED')['receipt'] == new_reply['receipt'],
+                    'Retry changed the recovery-race receipt')
+            oracle(owner_e)
+            race = {
+                'barrier': 'both effect transactions before the same shard row lock; one shared release',
+                'previous': {'operationId': 'quorum-delayed-old', 'delta': 113,
+                             'fence': owner_d['fence'], 'status': old_reply['status']},
+                'current': {'operationId': name, 'delta': delta,
+                            'fence': owner_e['fence'], 'status': new_reply['status']},
+                'retryStatus': 'REPLAYED',
+                'persistedRaceEffects': [name],
+            }
+            history.append({'quorumRecoveryRace': race})
+            mark('concurrent-old-and-current-writes-after-majority-recovery')
         apply(owner_d,'late-after-quorum',113,'STALE_FENCE');require(apply(owner_e,'original',17,'REPLAYED')['receipt']==original, 'Validation failed: integration.py:126')
         oracle(owner_e);mark('recovered-quorum-preserves-lineage-and-forward-only-cutover')
         # One composed case, reusing the committed no-ACK identity; no extra effect.
@@ -195,8 +245,12 @@ def main():
         trace=json.loads(telemetry.stderr);require(trace['signal']=='trace' and trace['operation']=='ownership.apply' and trace['status']=='Ok', 'Validation failed: integration.py:130')
         require('Password' not in telemetry.stderr and configuration['connection'].split('Password=')[1].split(';')[0] not in telemetry.stderr, 'Validation failed: integration.py:131')
         oracle(owner_e);mark('stable-otel-trace-redacted-and-business-result-preserved')
-        require(len(checks)==16 and len(expected)==5 and sum(expected.values())==165, 'Fixed profile invariant changed')
+        expected_totals = (17, 6, 232) if a.quorum_recovery_race else (16, 5, 165)
+        require((len(checks), len(expected), sum(expected.values())) == expected_totals,
+                'Fixed profile invariant changed')
         receipt={'schema':1,'status':'PASS','fixtureIdentity':expected_fixture,'clientOs':platform.system(),'clientArchitecture':platform.machine(),'runtimeProfile':a.runtime_profile or ('windows-coallocated' if windows_budget is not None else 'generic-default-64'),'resourceBudget':{'windows':windows_budget,'linux':ready['actualKernelCaps']},'version':version,'cases':checks,'caseCount':len(checks),'independentSqlOracle':True,'completeOriginalReceiptOracle':True,'effectCount':len(expected),'total':sum(expected.values()),'durationSeconds':round(time.monotonic()-started,3),'history':history,'limits':['Single physical host; local synthetic fixtures only','BeforeLock is an application pause, not packet-delay measurement','Graceful sink restart; arbitrary storage restore/rollback unsupported','No production HA, exactly-once network delivery, orders or latency claim']}
+        if a.quorum_recovery_race:
+            receipt['quorumRecoveryRace'] = race
         # Publish PASS only after actual host teardown and resource counters below.
     except Exception as error:
         atomic(out/'failure.json',{'status':'FAIL','type':type(error).__name__,'detail':str(error)[:1200],'completedCases':checks,'history':history});raise

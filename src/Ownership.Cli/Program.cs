@@ -113,6 +113,15 @@ sealed class FixtureObserver : ICommitObserver
         var root = Environment.GetEnvironmentVariable("OWNERSHIP_LAB_HOOK_DIR") ?? throw new ContractException("HOOK_DIR_REQUIRED");
         if (!Path.IsPathFullyQualified(root) || !Directory.Exists(root))
             throw new ContractException("EXISTING_ABSOLUTE_HOOK_DIR_REQUIRED");
+        var release = Path.Combine(root, "continue");
+        if (Environment.GetEnvironmentVariable("OWNERSHIP_LAB_SHARED_RELEASE") == "1")
+        {
+            if (operation != "effect" || stage != CommitStage.BeforeLock)
+                throw new ContractException("SHARED_RELEASE_REQUIRES_EFFECT_BEFORE_LOCK");
+            var parent = Directory.GetParent(root) ?? throw new ContractException("HOOK_PARENT_REQUIRED");
+            release = Path.Combine(parent.FullName, "release");
+        }
+
         var ready = Path.Combine(root, "ready");
         await using (var file = new FileStream(ready, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
         {
@@ -120,7 +129,7 @@ sealed class FixtureObserver : ICommitObserver
             await file.FlushAsync(cancellationToken);
         }
 
-        while (!File.Exists(Path.Combine(root, "continue")))
+        while (!File.Exists(release))
             await Task.Delay(25, cancellationToken);
     }
 }

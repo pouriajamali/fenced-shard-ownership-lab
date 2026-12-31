@@ -8,6 +8,10 @@ SHA256:AgU5bZlJSjUu0KsWMmVEEr+BfXpcMVNroTA33bHcQdU
 
 Confirm it through a previously trusted checkout or independent maintainer channel. A key and fingerprint downloaded together are not independent identity proof. The private key is never distributed. Signed Git commits/annotated tags, exact-source archives, manifests, signed SHA256SUMS.txt and public-key assets are the provenance boundary. An unsigned checksum alone does not authenticate a release.
 
+For [preview.9](https://github.com/pouriajamali/fenced-shard-ownership-lab/releases/tag/v0.1.0-preview.9), check GitHub's Verified status on the release's annotated tag and target commit. With a trusted local signing-key configuration, use `git verify-tag v0.1.0-preview.9` and `git verify-commit 'v0.1.0-preview.9^{commit}'`. Match the downloaded source ZIP against the same release's `SHA256SUMS.txt` using `sha256sum -c SHA256SUMS.txt` (Linux) or `Get-FileHash -Algorithm SHA256` on the ZIP (PowerShell). Compare the ZIP's embedded Git archive comment with the tag's target commit.
+
+### Historical preview.8 packages
+
 The preview.8 release provides all six assets. Downloaded bytes and the known-key SSH signature were verified; the examples below select that same explicit release.
 
 After downloading the source archive, SHA256SUMS.txt, SHA256SUMS.txt.sig and SIGNING-PUBLIC-KEY.pub from the [same explicit release](https://github.com/pouriajamali/fenced-shard-ownership-lab/releases/tag/v0.1.0-preview.8), run tools/verify_downloads.py from a trusted checkout. Do not execute a newly downloaded verification script before establishing that trust.

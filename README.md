@@ -1,38 +1,51 @@
 # Fenced Shard Ownership Lab
 
-Maintained by [Pouria Jamali](https://github.com/pouriajamali) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+Maintained by [Pouria Jamali](https://github.com/pouriajamali) Â· [Contributing](CONTRIBUTING.md) Â· [Security](SECURITY.md)
 
-A small C#/.NET lab that makes a stale-writer failure reproducible: pause one worker, transfer ownership, then resume the old request. The PostgreSQL sink rejects its old fencing generation. A separate durable business identity prevents duplicate effects when the new owner retries an uncertain operation.
+A C#/.NET lab for engineers testing the boundary between ownership and durable writes. During recovery of a local three-member etcd cluster, a delayed request from the old owner and a request from the new owner reach the same PostgreSQL shard lock together. Only the new owner writes an effect. The old request returns `STALE_FENCE`. A retry with the same operation identity and delta returns the original receipt.
 
-Synthetic, local and single-machine only. No exchange, market data, orders, account credentials, strategy, production HA or speed claim.
-
-## Smallest runnable example
-
-Get the [signed preview.8 release](https://github.com/pouriajamali/fenced-shard-ownership-lab/releases/tag/v0.1.0-preview.8): [Windows x64](https://github.com/pouriajamali/fenced-shard-ownership-lab/releases/download/v0.1.0-preview.8/fenced-shard-ownership-lab-v0.1.0-preview.8-win-x64.zip) or [Linux x64](https://github.com/pouriajamali/fenced-shard-ownership-lab/releases/download/v0.1.0-preview.8/fenced-shard-ownership-lab-v0.1.0-preview.8-linux-x64.tar.gz). [Verify its provenance](PROVENANCE.md) with an independently trusted key before execution, then extract it and open the package directory. The [exact runtime source](https://github.com/pouriajamali/fenced-shard-ownership-lab/tree/fd935815bcb11dda722957bc0b4dc3a00b3a5312) is separate from later README edits.
-
-Windows PowerShell:
-
-```powershell
-.\ownership.exe --help
-.\ownership.exe --version
+```mermaid
+sequenceDiagram
+    participant E as Three local etcd members
+    participant O as Previous worker
+    participant N as New worker
+    participant P as PostgreSQL
+    O->>P: Begin apply and wait before the shard lock
+    E-->>N: Recover majority and acquire a higher fence
+    N->>P: Commit activation of the new fence
+    N->>P: Begin apply and wait at the same barrier
+    Note over O,N: One release marker makes both requests runnable
+    par Delayed request, previous fence
+        O->>P: Check fence under shard lock
+        P-->>O: STALE_FENCE
+    and Current request, new fence
+        N->>P: Check fence and commit effect with receipt
+        P-->>N: APPLIED
+    end
 ```
 
-Linux shell:
+The lab uses synthetic data on one machine. It measures the committed fencing and idempotency behavior of this fixture.
+
+## Quickstart from source
+
+Download the [preview.9 source and SHA-256 checksum](https://github.com/pouriajamali/fenced-shard-ownership-lab/releases/tag/v0.1.0-preview.9) and follow [the source verification steps](PROVENANCE.md). Extract the source and open its root directory with .NET SDK 11.0.100 available.
 
 ```sh
-./ownership --help
-./ownership --version
+dotnet restore src/Ownership.Cli --locked-mode -p:DisableTransitiveFrameworkReferenceDownloads=true
+dotnet build src/Ownership.Cli -c Release --no-restore -m:1
+dotnet src/Ownership.Cli/bin/Release/net11.0/ownership.dll --help
+dotnet src/Ownership.Cli/bin/Release/net11.0/ownership.dll --version
 ```
 
-Expected: `--help` prints usage beginning `Ownership Lab: acquire` and the literal-loopback boundary. `--version` prints one JSON object with `product` equal to `fenced-shard-ownership-lab` and a `version` containing `0.1.0-preview.8` and the runtime source commit above. Both commands are offline and need no installed .NET SDK, database, etcd or Python.
+For a prepared offline feed, add `--source /path/to/local-feed -p:NuGetAudit=false` to restore. The help and version commands exit 0 without etcd or PostgreSQL. Help begins with `Ownership Lab: acquire`. Version prints JSON with `product` equal to `fenced-shard-ownership-lab` and a version beginning `0.1.0-preview.9`.
 
-For the full stale-writer/retry scenario, see [the named failures and expected outcomes](#start-with-the-failure) and [the current runbook](docs/RUNBOOK.md). It additionally needs Python 3.12, existing Ubuntu 24.04 (WSL on Windows), separately pinned service fixtures and enforced process limits. Its expected final receipt has five unique synthetic effects and total 165, with the stale write rejected and the retry returning its original receipt. Those are fixture invariants, not a benchmark.
+Run the [majority-recovery exercise](docs/RUNBOOK.md#majority-recovery-race) to see both replies and the independent SQL result in `receipt.json`. Read the [preview.9 upgrade guide](docs/RELEASE-v0.1.0-preview.9.md) for the expected output, exit codes and scope.
 
 ## Architecture review
 
-Read the [architecture case study](docs/ARCHITECTURE-CASE-STUDY.md) for the decision, rejected alternatives, failure examples, frozen-release evidence and short English/Persian introductions. Its 10 November 2026 edition and preview.2 evidence remain historical; [preview.8 changes and current delivery evidence](docs/RELEASE-v0.1.0-preview.8.md) describe the current .NET 11 release. Follow the [30-minute four-project review](https://github.com/pouriajamali/trading-execution-lab/blob/main/docs/FLAGSHIP-REVIEW.md) for a guided discussion. The [evidence index](docs/FLAGSHIP-EVIDENCE.json) separates runtime/tag CI from later documentation commits.
+Read the [architecture case study](docs/ARCHITECTURE-CASE-STUDY.md) for the decision, rejected alternatives, failure examples, frozen-release evidence and short English/Persian introductions. Its 10 November 2026 edition and preview.2 evidence remain historical; [preview.8 runtime and delivery evidence](docs/RELEASE-v0.1.0-preview.8.md) document that binary release. Follow the [30-minute four-project review](https://github.com/pouriajamali/trading-execution-lab/blob/main/docs/FLAGSHIP-REVIEW.md) for a guided discussion. The [evidence index](docs/FLAGSHIP-EVIDENCE.json) separates runtime/tag CI from later documentation commits.
 
-## Current release: 0.1.0-preview.8
+## Historical preview.8 native packages
 
 The [signed Windows/Linux release](https://github.com/pouriajamali/fenced-shard-ownership-lab/releases/tag/v0.1.0-preview.8) uses SDK 11.0.100, net11.0, C# 15.0 and self-contained Core 11.0.0. Its exact runtime source is [`fd935815bcb11dda722957bc0b4dc3a00b3a5312`](https://github.com/pouriajamali/fenced-shard-ownership-lab/tree/fd935815bcb11dda722957bc0b4dc3a00b3a5312), tree `064e2f32c9619842f5b8f7724d0d2930cd9fd806`; later documentation commits do not change those packages.
 
@@ -78,7 +91,7 @@ The native CLI does not require an installed .NET SDK. Python 3.12 and existing 
 
 Use the [offline example above](#smallest-runnable-example) to inspect the package. See [PROVENANCE.md](PROVENANCE.md) to verify source/tag and archive signatures. Git provenance is separate from Windows Authenticode or production suitability.
 
-The server commands below describe frozen historical preview.2 only. They are not current preview.8 reproduction commands. For current-source work, follow [the fixture build contract](docs/ETCD-FIXTURE-BUILD.md) and [the runbook](docs/RUNBOOK.md): preparation and integration require actual aggregate kernel limits before execution. Windows integration additionally requires a bounded native Job and a fresh `--service-unit`. Bare historical commands do not supply those current-source limits. Offline CLI help/version remain separate.
+The server commands below describe frozen historical preview.2 only. Use the current runbook to reproduce a newer source release. For current-source work, follow [the fixture build contract](docs/ETCD-FIXTURE-BUILD.md) and [the runbook](docs/RUNBOOK.md): preparation and integration require actual aggregate kernel limits before execution. Windows integration additionally requires a bounded native Job and a fresh `--service-unit`. Bare historical commands do not supply those current-source limits. Offline CLI help/version remain separate.
 
 ### Historical preview.2 Windows client and Linux services
 
@@ -164,7 +177,7 @@ Original code: MIT. Third-party software and separately downloaded fixtures reta
 
 The current source expands compact C# layout for review. The published preview links identify its frozen runtime release. Formatting preserves complete syntax, token text and values, comments and directives; it does not introduce a runtime behavior or performance claim.
 
-To reproduce a published package, use its exact original runtime source: [v0.1.0-preview.1 source](https://github.com/pouriajamali/fenced-shard-ownership-lab/tree/7c853fde7bf2aeab9bf60f6b6e979cb17738d802) (`7c853fde7bf2aeab9bf60f6b6e979cb17738d802`), [v0.1.0-preview.2 source](https://github.com/pouriajamali/fenced-shard-ownership-lab/tree/ea35e6a664931b1972c348796a9b7edae9e51378) (`ea35e6a664931b1972c348796a9b7edae9e51378`). The current [v0.1.0-preview.8 runtime source](https://github.com/pouriajamali/fenced-shard-ownership-lab/tree/fd935815bcb11dda722957bc0b4dc3a00b3a5312) is `fd935815bcb11dda722957bc0b4dc3a00b3a5312`. Documentation-only `main` revisions are distinct from those frozen runtime commits.
+To reproduce a published package, use its exact original runtime source: [v0.1.0-preview.1 source](https://github.com/pouriajamali/fenced-shard-ownership-lab/tree/7c853fde7bf2aeab9bf60f6b6e979cb17738d802) (`7c853fde7bf2aeab9bf60f6b6e979cb17738d802`), [v0.1.0-preview.2 source](https://github.com/pouriajamali/fenced-shard-ownership-lab/tree/ea35e6a664931b1972c348796a9b7edae9e51378) (`ea35e6a664931b1972c348796a9b7edae9e51378`). The historical [v0.1.0-preview.8 runtime source](https://github.com/pouriajamali/fenced-shard-ownership-lab/tree/fd935815bcb11dda722957bc0b4dc3a00b3a5312) is `fd935815bcb11dda722957bc0b4dc3a00b3a5312`. Documentation-only `main` revisions are distinct from those frozen runtime commits.
 
 ## Build-time sealed linter
 
